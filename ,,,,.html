@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CASH PAM — Scanner QR</title>
+<style>
+body{font-family:Arial,sans-serif;background:#10243b;color:#fff;margin:0;min-height:100vh;display:grid;place-items:center;padding:18px;box-sizing:border-box}
+.card{width:min(560px,100%);background:#fff;color:#18324b;border-radius:18px;padding:20px;box-sizing:border-box;text-align:center}
+video{width:100%;background:#111;border-radius:12px;max-height:60vh;object-fit:cover}
+button{border:0;border-radius:10px;padding:14px 20px;background:#079acb;color:white;font-weight:bold;margin-top:14px;width:100%;cursor:pointer}
+#status{min-height:42px;line-height:1.4}
+</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsqr/1.4.0/jsQR.min.js"></script>
+</head><body><main class="card"><h2 id="title">SCANNER CASH PAM</h2><video id="video" autoplay playsinline></video><p id="status">Préparation de la caméra…</p><button id="close">FERMER</button></main>
+<script>
+(function(){
+ const params=new URLSearchParams(location.search), expected=(params.get('type')||'CLIENT').toUpperCase();
+ const status=document.getElementById('status'),video=document.getElementById('video');
+ document.getElementById('title').textContent='SCANNER LE QR CODE '+(expected==='AGENT'?'D’UN AGENT':'D’UN CLIENT');
+ let stream=null,active=true,detector=null,interval=null;
+ function stop(){active=false;if(interval)clearInterval(interval);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;}
+ function close(){stop();try{window.close()}catch(e){} status.textContent='Tu peux fermer cet onglet.';}
+ document.getElementById('close').onclick=close;
+ window.addEventListener('beforeunload',stop);
+ function send(value){
+   const p=String(value||'').trim().split('|');
+   const valid=p.length===3&&p[0]==='CASH-PAM'&&p[1]===expected&&
+      (expected==='CLIENT'?/^CP[A-Z0-9-]+$/i.test(p[2]):/^AG[A-Z0-9-]+$/i.test(p[2]));
+   if(!valid){status.textContent='QR détecté, mais il ne correspond pas à un identifiant '+expected+'.';return;}
+   stop();status.textContent='Identifiant reconnu : '+p[2]+' — retour vers CASH PAM…';
+   if(window.opener&&!window.opener.closed){window.opener.postMessage({type:'CASH_PAM_QR_RESULT',qrType:expected,id:p[2].toUpperCase()},'*');}
+   else {status.textContent='Identifiant : '+p[2]+' — la fenêtre CASH PAM d’origine est introuvable. Copie cet identifiant.';}
+   setTimeout(()=>{try{window.close()}catch(e){}},900);
+ }
+ async function start(){
+   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status.textContent='Caméra indisponible. Ouvre cette page en HTTPS et autorise la caméra dans Chrome.';return;}
+   try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false});
+    video.srcObject=stream;await video.play();
+    if('BarcodeDetector'in window){try{detector=new BarcodeDetector({formats:['qr_code']})}catch(e){}}
+    status.textContent='Place le QR Code devant la caméra.';
+    const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+    interval=setInterval(async()=>{
+      if(!active||video.readyState<2||!video.videoWidth)return;
+      try{
+       if(detector){const codes=await detector.detect(video);if(codes.length)send(codes[0].rawValue);}
+       else if(typeof jsQR==='function'){canvas.width=video.videoWidth;canvas.height=video.videoHeight;ctx.drawImage(video,0,0,canvas.width,canvas.height);const d=ctx.getImageData(0,0,canvas.width,canvas.height);const code=jsQR(d.data,d.width,d.height);if(code)send(code.data);}
+       else status.textContent='Lecteur QR indisponible. Vérifie la connexion Internet.';
+      }catch(e){}
+    },250);
+   }catch(e){status.textContent='Impossible d’ouvrir la caméra : '+(e.message||e)+'. Autorise la caméra pour ce site dans Chrome.';}
+ }
+ start();
+})();
+</script></body></html>
